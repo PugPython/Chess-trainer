@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(find /home/widlily/roma -maxdepth 2 \\\\\\(-name *.txt -o -name *.yml -o -name *.yaml -o -name *.json -o -name *.cfg -o -name *.ini -o -name *.toml -o -name requirements* \\\\\\))"
+    ]
+  }
+}
