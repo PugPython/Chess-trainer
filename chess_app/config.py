@@ -70,12 +70,12 @@ class Config:
     """Application-wide configuration singleton."""
 
     # --- Layout -----------------------------------------------------------
-    SCREEN_WIDTH: int = 1200
-    SCREEN_HEIGHT: int = 800
-    BOARD_SIZE: int = 800
-    SQUARE_SIZE: int = BOARD_SIZE // 8
+    SCREEN_WIDTH: int = 1440
+    SCREEN_HEIGHT: int = 960
+    BOARD_SIZE: int = 960
+    SQUARE_SIZE: int = BOARD_SIZE // 8          # 120 px
     INFO_PANEL_X: int = BOARD_SIZE
-    INFO_PANEL_W: int = SCREEN_WIDTH - BOARD_SIZE
+    INFO_PANEL_W: int = SCREEN_WIDTH - BOARD_SIZE  # 480 px
     FPS: int = 60
 
     # --- Gameplay ---------------------------------------------------------

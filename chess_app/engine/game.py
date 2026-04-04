@@ -10,8 +10,9 @@ import chess
 import pygame
 
 from chess_app.config import Config, Puzzle
-from chess_app.engine.ai import AIEngine
+from chess_app.engine.ai import AIEngine, Difficulty
 from chess_app.engine.animation import AnimationState
+from chess_app.engine.sound import SoundManager
 from chess_app.engine.timer import PlayerTimer
 
 
@@ -24,11 +25,14 @@ class GameMode(Enum):
 class MoveResult:
     """Result of attempting a move."""
 
-    __slots__ = ("success", "san")
+    __slots__ = ("success", "san", "is_capture", "is_check")
 
-    def __init__(self, success: bool, san: str = "") -> None:
+    def __init__(self, success: bool, san: str = "",
+                 is_capture: bool = False, is_check: bool = False) -> None:
         self.success = success
         self.san = san
+        self.is_capture = is_capture
+        self.is_check = is_check
 
 
 class ChessGame:
@@ -41,6 +45,7 @@ class ChessGame:
         self.ai = ai
         self.mode: GameMode = GameMode.TRAINING
         self.board: chess.Board = chess.Board()
+        self.sound = SoundManager()
 
         # Selection state
         self.selected: Optional[chess.Square] = None
@@ -49,6 +54,10 @@ class ChessGame:
         # History
         self.move_history: list[str] = []
         self.last_move: Optional[chess.Move] = None
+
+        # Captured pieces
+        self.captured_white: list[int] = []  # pieces captured BY white (black pieces taken)
+        self.captured_black: list[int] = []  # pieces captured BY black (white pieces taken)
 
         # Message
         self.message: str = ""
@@ -69,6 +78,16 @@ class ChessGame:
         self.anim = AnimationState()
 
     # ------------------------------------------------------------------
+    #  Difficulty
+    # ------------------------------------------------------------------
+    @property
+    def difficulty(self) -> Difficulty:
+        return self.ai.difficulty
+
+    def cycle_difficulty(self) -> Difficulty:
+        return self.ai.cycle_difficulty()
+
+    # ------------------------------------------------------------------
     #  Reset
     # ------------------------------------------------------------------
     def _reset(self, board: chess.Board | None = None) -> None:
@@ -77,6 +96,8 @@ class ChessGame:
         self.legal_moves = []
         self.last_move = None
         self.move_history = []
+        self.captured_white = []
+        self.captured_black = []
         self.anim.stop()
         self.white_timer.reset()
         self.black_timer.reset()
@@ -102,7 +123,8 @@ class ChessGame:
         self._reset()
         self.mode = GameMode.COMPUTER
         self.score = self.total = 0
-        self.set_message("Вы — белые. Ваш ход!")
+        diff = self.ai.difficulty.label
+        self.set_message(f"Вы — белые. Сложность: {diff}")
 
     # ------------------------------------------------------------------
     #  Messages
@@ -158,12 +180,39 @@ class ChessGame:
         if move not in self.board.legal_moves:
             return MoveResult(False)
 
+        # Track capture before pushing
+        is_capture = self.board.is_capture(move)
+        captured_piece = self.board.piece_at(to_sq)
+        # En passant
+        if is_capture and captured_piece is None and piece.piece_type == chess.PAWN:
+            captured_piece = chess.Piece(chess.PAWN, not piece.color)
+
         san = self.board.san(move)
         self.anim.start(piece, move.from_square, move.to_square)
         self.board.push(move)
         self.last_move = move
         self.move_history.append(san)
-        return MoveResult(True, san)
+
+        # Record captured piece
+        if is_capture and captured_piece:
+            if piece.color == chess.WHITE:
+                self.captured_white.append(captured_piece.piece_type)
+            else:
+                self.captured_black.append(captured_piece.piece_type)
+
+        is_check = self.board.is_check()
+
+        # Sound
+        if self.board.is_game_over():
+            self.sound.play("end")
+        elif is_check:
+            self.sound.play("check")
+        elif is_capture:
+            self.sound.play("capture")
+        else:
+            self.sound.play("move")
+
+        return MoveResult(True, san, is_capture, is_check)
 
     def undo_move(self) -> None:
         if not self.board.move_stack:
@@ -177,11 +226,34 @@ class ChessGame:
             if self.move_history:
                 self.move_history.pop()
 
+        # Rebuild captured pieces from scratch (simplest correct approach)
+        self._rebuild_captures()
+
         self.last_move = self.board.peek() if self.board.move_stack else None
         self.selected = None
         self.legal_moves = []
         self.anim.stop()
         self.set_message("Ход отменён.")
+
+    def _rebuild_captures(self) -> None:
+        """Rebuild captured piece lists by replaying the move stack."""
+        self.captured_white = []
+        self.captured_black = []
+        temp = chess.Board()
+        for move in self.board.move_stack:
+            is_capture = temp.is_capture(move)
+            if is_capture:
+                captured = temp.piece_at(move.to_square)
+                mover = temp.piece_at(move.from_square)
+                # En passant
+                if captured is None and mover and mover.piece_type == chess.PAWN:
+                    captured = chess.Piece(chess.PAWN, not mover.color)
+                if captured and mover:
+                    if mover.color == chess.WHITE:
+                        self.captured_white.append(captured.piece_type)
+                    else:
+                        self.captured_black.append(captured.piece_type)
+            temp.push(move)
 
     # ------------------------------------------------------------------
     #  Player click handling
@@ -219,6 +291,7 @@ class ChessGame:
         if result.success:
             self._after_move(result.san)
         else:
+            self.sound.play("illegal")
             self.set_message("Недопустимый ход!", error=True)
 
     def _select(self, sq: chess.Square) -> None:
@@ -266,6 +339,13 @@ class ChessGame:
         if move is None:
             return
 
+        # Track capture
+        is_capture = self.board.is_capture(move)
+        captured_piece = self.board.piece_at(move.to_square)
+        mover = self.board.piece_at(move.from_square)
+        if is_capture and captured_piece is None and mover and mover.piece_type == chess.PAWN:
+            captured_piece = chess.Piece(chess.PAWN, not mover.color)
+
         san = self.board.san(move)
         piece = self.board.piece_at(move.from_square)
         if piece:
@@ -273,6 +353,23 @@ class ChessGame:
         self.board.push(move)
         self.last_move = move
         self.move_history.append(san)
+
+        if is_capture and captured_piece and mover:
+            if mover.color == chess.WHITE:
+                self.captured_white.append(captured_piece.piece_type)
+            else:
+                self.captured_black.append(captured_piece.piece_type)
+
+        # Sound
+        if self.board.is_game_over():
+            self.sound.play("end")
+        elif self.board.is_check():
+            self.sound.play("check")
+        elif is_capture:
+            self.sound.play("capture")
+        else:
+            self.sound.play("move")
+
         self.set_message(f"Компьютер: {san}")
 
     # ------------------------------------------------------------------
@@ -297,3 +394,16 @@ class ChessGame:
             and not self.board.is_game_over()
             and not self.anim.active
         )
+
+    @property
+    def material_balance(self) -> int:
+        """Material advantage for white in centipawns."""
+        score = 0
+        for pt, val in Config.PIECE_VALUES.items():
+            if pt == chess.KING:
+                continue
+            score += val * (
+                len(self.board.pieces(pt, chess.WHITE))
+                - len(self.board.pieces(pt, chess.BLACK))
+            )
+        return score

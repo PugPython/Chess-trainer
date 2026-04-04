@@ -7,7 +7,7 @@ import sys
 import pygame
 
 from chess_app.config import Config
-from chess_app.engine.ai import AIEngine
+from chess_app.engine.ai import AIEngine, Difficulty
 from chess_app.engine.game import ChessGame, GameMode
 from chess_app.ui.board_renderer import BoardRenderer
 from chess_app.ui.button import Button
@@ -27,7 +27,7 @@ class Application:
         self._clock = pygame.time.Clock()
 
         self._fonts = FontManager(Config.SQUARE_SIZE)
-        self._game = ChessGame(ai=AIEngine())
+        self._game = ChessGame(ai=AIEngine(Difficulty.MEDIUM))
         self._game.start_training()
 
         self._board_renderer = BoardRenderer(self._screen, self._fonts)
@@ -40,15 +40,34 @@ class Application:
     def _create_buttons(self) -> list[Button]:
         bx = Config.INFO_PANEL_X + 20
         bw = Config.INFO_PANEL_W - 40
-        bh = 46
+        bh = 54
+        gap = 14
+        # Anchor buttons to bottom of screen
+        bottom = Config.SCREEN_HEIGHT - 20
+        y5 = bottom - bh
+        y4 = y5 - bh - gap
+        y3 = y4 - bh - gap
+        y2 = y3 - bh - gap
+        y1 = y2 - bh - gap
         theme = Config.THEME
         return [
-            Button("Тренировка",        bx, 502, bw, bh),
-            Button("Головоломка",        bx, 556, bw, bh),
-            Button("Против компьютера",  bx, 610, bw, bh),
-            Button("Отменить ход",       bx, 664, bw, bh,
+            Button("Тренировка",              bx, y1, bw, bh),
+            Button("Головоломка",              bx, y2, bw, bh),
+            Button("Против компьютера",        bx, y3, bw, bh),
+            Button(self._diff_label(),         bx, y4, bw, bh,
+                   colors=((100, 80, 180), (140, 110, 220))),
+            Button("Отменить ход",             bx, y5, bw, bh,
                    colors=(theme.btn_danger, theme.btn_danger_hover)),
         ]
+
+    def _diff_label(self) -> str:
+        return f"Сложность: {self._game.difficulty.label}"
+
+    def _refresh_diff_button(self) -> None:
+        """Update difficulty button text after cycling."""
+        btn = self._buttons[3]
+        btn.text = self._diff_label()
+        btn._label = btn._font.render(btn.text, True, Config.THEME.white)
 
     # ------------------------------------------------------------------
     #  Event handling
@@ -63,14 +82,18 @@ class Application:
                 self._on_click(ev.pos)
 
     def _on_click(self, pos: tuple[int, int]) -> None:
-        btn_training, btn_puzzle, btn_computer, btn_undo = self._buttons
+        btn_train, btn_puzzle, btn_comp, btn_diff, btn_undo = self._buttons
 
-        if btn_training.contains(pos):
+        if btn_train.contains(pos):
             self._game.start_training()
         elif btn_puzzle.contains(pos):
             self._game.start_puzzle()
-        elif btn_computer.contains(pos):
+        elif btn_comp.contains(pos):
             self._game.start_vs_computer()
+        elif btn_diff.contains(pos):
+            diff = self._game.cycle_difficulty()
+            self._refresh_diff_button()
+            self._game.set_message(f"Сложность: {diff.label}")
         elif btn_undo.contains(pos):
             self._game.undo_move()
         elif pos[0] < Config.BOARD_SIZE and pos[1] < Config.BOARD_SIZE:

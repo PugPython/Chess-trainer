@@ -22,11 +22,11 @@ class FontManager:
     def __init__(self, square_size: int) -> None:
         self._fonts: dict[str, pygame.font.Font] = {
             "piece": self._load_piece_font(square_size),
-            "lg": pygame.font.SysFont("Arial", 24, bold=True),
-            "md": pygame.font.SysFont("Arial", 19),
-            "sm": pygame.font.SysFont("Arial", 15),
-            "xs": pygame.font.SysFont("Arial", 13),
-            "timer": pygame.font.SysFont("Arial", 28, bold=True),
+            "lg":    pygame.font.SysFont("Arial", 30, bold=True),
+            "md":    pygame.font.SysFont("Arial", 23),
+            "sm":    pygame.font.SysFont("Arial", 18),
+            "xs":    pygame.font.SysFont("Arial", 16),
+            "timer": pygame.font.SysFont("Arial", 34, bold=True),
         }
 
     def __getitem__(self, key: str) -> pygame.font.Font:
